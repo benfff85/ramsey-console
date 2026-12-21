@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template: ops/install.sh fills the @...@ fields from ops/local.env and $HOME. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.setminusx.ramsey-console</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>@JAVA@</string>
+    <string>-Xmx512m</string>
+    <string>-jar</string>
+    <string>@HOME@/.ramsey-console/app/ramsey-console.jar</string>
+  </array>
+  <key>WorkingDirectory</key><string>@REPO@</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>CONSOLE_PORT</key><string>36010</string>
+    <key>CONSOLE_COLLECTOR</key>
+    <string>@PYTHON@,-B,@HOME@/.ramsey-console/app/collector/collect.py</string>
+    <key>CONSOLE_M1_HOST</key><string>@M1_HOST@</string>
+    <key>CONSOLE_SCRATCH</key><string>@SCRATCH@</string>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>30</integer>
+  <key>ProcessType</key><string>Interactive</string>
+  <key>StandardOutPath</key><string>@HOME@/Library/Logs/ramsey-console.log</string>
+  <key>StandardErrorPath</key><string>@HOME@/Library/Logs/ramsey-console.log</string>
+</dict>
+</plist>

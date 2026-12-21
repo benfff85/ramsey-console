@@ -1,0 +1,11 @@
+.tools/
+target/
+web/node_modules/
+web/dist/
+__pycache__/
+.DS_Store
+*.bak-*
+*.orig
+# machine-specific settings and the rendered LaunchAgent (ops/install.sh writes it from the .plist.in template)
+ops/local.env
+ops/com.setminusx.ramsey-console.plist
