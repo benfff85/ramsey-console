@@ -1,9 +1,12 @@
 import { useMemo } from 'react'
-import type { FamilyRow, Summary, ConsoleEvent, PassRow } from '../types'
+import type { Below282, FamilyRow, Summary, ConsoleEvent, PassRow } from '../types'
 import { Field } from '../components/Field'
 import { HostCard } from '../components/HostCard'
 import { Glyph } from '../components/Glyph'
-import { STATES, STATE_LABEL, STATE_HELP, stateOf, stillSearching, HOST_LABEL, type State } from '../model'
+import { Toeplitz } from '../components/Toeplitz'
+import { OrbitPanel } from '../components/OrbitPanel'
+import { BelowLead } from './Below'
+import { STATES, STATE_LABEL, STATE_HELP, stateOf, stillSearching, HOST_LABEL, STATUS_VERB, type State } from '../model'
 import { familyHref } from '../api'
 import { num, ago } from '../format'
 
@@ -81,12 +84,12 @@ export function Overview({ rows, summary }: { rows: FamilyRow[]; summary?: Summa
         </p>
         <h1 className="headline">
           <span className="big num">{num(c.certified)}</span>
-          <span className="of">of {num(w282.rows.length)} wave-3 families at 282 vertices certified</span>
+          <span className="of">of {num(w282.rows.length)} wave-3 families at 282 vertices fully certified</span>
         </h1>
         <ul className="w282">
           <li>
             <a href="#/families?n=282&status=solved">
-              <b className="num">{num(c.sample)}</b> solved on a 5% sample
+              <b className="num">{num(c.sample)}</b> certified on a 5% sample
             </a>
           </li>
           <li>
@@ -108,8 +111,9 @@ export function Overview({ rows, summary }: { rows: FamilyRow[]; summary?: Summa
         </ul>
         <p className="hero-sub">
           Across all {num(rows.length)} families: {num(all.certified)} certified ({num(direct)} directly,{' '}
-          {num(inherited)} by restriction from a certified family{unknown > 0 && `, ${num(unknown)} awaiting attribution`}), {num(all.sample)} solved on a 5% sample,{' '}
-          {num(all.pending)} refuted with the check pending, {num(all.running)} running and {num(all.queued)} queued.{' '}
+          {num(inherited)} by restriction from a certified family{unknown > 0 && `, ${num(unknown)} awaiting attribution`}), {num(all.sample)} certified on a 5% sample,{' '}
+          {num(all.pending)} refuted with the check pending, {num(all.running)} being solved directly and {num(all.queued)} queued.{' '}
+          {summary?.orbit?.trees?.some((t) => t.state === 'running') && 'The machines are on smaller families, which are listed below. '}
           {all.zero ? (
             <b>{num(all.zero)} reported a candidate colouring; see the notice above.</b>
           ) : (
@@ -143,14 +147,14 @@ export function Overview({ rows, summary }: { rows: FamilyRow[]; summary?: Summa
       <section className="section">
         <header>
           <h2>Recent verdicts</h2>
-          <p>By the date each verdict was reached</p>
+          <p>By the day each verdict was accepted</p>
         </header>
         <div className="recent">
           {([['Last 24 hours', recent.day], ['Last 7 days', recent.week]] as const).map(([label, r]) => (
             <div key={label} className="panel">
               <h3>{label}</h3>
               <p className="num">
-                <b>{num(r.certified)}</b> certified ({num(r.direct)} directly), <b>{num(r.solved)}</b> solved on a sample,{' '}
+                <b>{num(r.certified)}</b> certified ({num(r.direct)} directly), <b>{num(r.solved)}</b> certified on a 5% sample,{' '}
                 <b>{num(r.refuted)}</b> refuted and waiting for the check
               </p>
             </div>
@@ -158,6 +162,12 @@ export function Overview({ rows, summary }: { rows: FamilyRow[]; summary?: Summa
         </div>
         <Passes passes={summary?.passes ?? []} />
       </section>
+
+      <OrbitPanel o={summary?.orbit} />
+
+      {summary?.below282?.v === 1 && <BelowPanel b={summary.below282 as Below282} />}
+
+      <Toeplitz t={summary?.toeplitz} />
 
       <section className="section">
         <header>
@@ -179,6 +189,27 @@ export function Overview({ rows, summary }: { rows: FamilyRow[]; summary?: Summa
         <Feed events={summary?.events ?? []} />
       </section>
     </>
+  )
+}
+
+/** The below-282 test in brief; its own page has the chart and the families. */
+function BelowPanel({ b }: { b: Below282 }) {
+  const tried = b.small.listed + b.large.listed - b.small.waiting - b.large.waiting
+  return (
+    <section className="section">
+      <header>
+        <h2>Below 282 vertices</h2>
+        <p className="num">
+          {num(tried)} of {num(b.small.listed + b.large.listed)} families tried
+        </p>
+      </header>
+      <div className="panel">
+        <p style={{ margin: 0, maxWidth: '70ch' }}>
+          Do these kinds of families have a colouring at smaller sizes, and where do they stop? <BelowLead b={b} />{' '}
+          <a href="#/below">See the test</a>
+        </p>
+      </div>
+    </section>
   )
 }
 
@@ -206,7 +237,10 @@ function Passes({ passes }: { passes: PassRow[] }) {
             <tr key={p.run}>
               <td>{p.run}</td>
               <td>{p.cap ? `${num(p.cap)} s` : '—'}</td>
-              <td>{p.listed ? `${num(p.done)} of ${num(p.listed)}` : num(p.done)}</td>
+              <td>
+                {p.listed ? `${num(p.done)} of ${num(p.listed)}` : num(p.done)}
+                {p.skipped ? ` (${num(p.skipped)} skipped)` : ''}
+              </td>
               <td>{num(p.refuted)}</td>
               <td>{p.cpu_h != null ? num(Math.round(p.cpu_h)) : '—'}</td>
               <td>{p.cpu_h != null && p.refuted ? (p.cpu_h / p.refuted).toFixed(1) : '—'}</td>
@@ -217,22 +251,11 @@ function Passes({ passes }: { passes: PassRow[] }) {
       </table>
       <p className="note">
         Solver CPU of each pass on the machines that ran it, divided by the families that pass refuted itself. Families
-        closed later by restriction are not counted.
+        closed later by restriction are not counted. A skipped family was closed by restriction before its turn came, so
+        the pass did not solve it.
       </p>
     </details>
   )
-}
-
-const VERB: Record<string, string> = {
-  closed: 'was certified',
-  solved: 'was solved on a 5% sample',
-  refuted: 'was refuted',
-  running: 'started running',
-  parked: 'parked',
-  tried: 'ran out of time',
-  queued: 'was queued',
-  zero: 'reported a candidate colouring',
-  'not started': 'reset',
 }
 
 export function Feed({ events }: { events: ConsoleEvent[] }) {
@@ -244,7 +267,7 @@ export function Feed({ events }: { events: ConsoleEvent[] }) {
           e.kind === 'candidate'
             ? 'zero'
             : stateOf({ status: (e.to ?? 'not started') as FamilyRow['status'], cert: (e.cert_to ?? 'none') as FamilyRow['cert'] })
-        const what = e.kind === 'status' ? VERB[e.to ?? ''] ?? e.to : e.result ?? e.kind
+        const what = e.kind === 'status' ? STATUS_VERB[e.to ?? ''] ?? e.to : e.result ?? e.kind
         return (
           <li key={i} className={e.kind === 'candidate' ? 'cand' : undefined}>
             <Glyph state={s} size={14} />

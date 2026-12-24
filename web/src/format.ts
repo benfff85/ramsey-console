@@ -10,6 +10,15 @@ export function hours(cpuS: number | null | undefined): string {
   return nf.format(Math.round(h))
 }
 
+/** A short solve's CPU time: seconds, then minutes, then hours. */
+export function cpuTime(s: number | null | undefined): string {
+  if (!s) return '—'
+  if (s < 1) return '<1 s'
+  if (s < 600) return `${Math.round(s)} s`
+  if (s < 36000) return `${Math.round(s / 60)} min`
+  return `${nf.format(Math.round(s / 3600))} h`
+}
+
 export function ago(iso: string | null | undefined, now = Date.now()): string {
   if (!iso) return '—'
   const s = Math.max(0, (now - Date.parse(iso)) / 1000)

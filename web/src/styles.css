@@ -25,6 +25,9 @@
   --c2: #6a4ce2;
   --c3: #f2a600;
   --c4: #ee7fac;
+  --c5: #2f80d6;
+  --c6: #6b7a1f;
+  --c7: #444c9c;
 
   --good: #0aac23;
   --critical: #dc3c3d;
@@ -68,6 +71,9 @@
     --c2: #9887ef;
     --c3: #d28e05;
     --c4: #e24d8b;
+    --c5: #4d9be8;
+    --c6: #6b7a1f;
+    --c7: #7f88d8;
   }
 }
 
@@ -124,7 +130,7 @@ main { max-width: var(--page); margin: 0 auto; padding: 0 var(--s4) var(--s7); }
   .livebox { margin-left: auto; }
   main { padding-bottom: calc(var(--tabbar) + env(safe-area-inset-bottom) + var(--s6)); }
   .tabbar {
-    display: grid; grid-template-columns: repeat(4, 1fr);
+    display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
     position: fixed; bottom: 0; left: 0; right: 0; z-index: 20;
     background: color-mix(in srgb, var(--surface) 92%, transparent);
     backdrop-filter: saturate(1.4) blur(14px);
@@ -239,6 +245,32 @@ h3 { font-size: 19px; line-height: 1.25; }
 .list-head { font-size: 12px; color: var(--ink-3); border-bottom: 1px solid var(--rule); background: color-mix(in srgb, var(--paper) 50%, var(--surface)); }
 .list-head button { all: unset; cursor: pointer; }
 .list-head button:focus-visible { outline: 2px solid var(--focus); }
+.brow {
+  display: grid; grid-template-columns: minmax(190px, 1.6fr) 70px 60px minmax(170px, 1.2fr) 70px minmax(150px, 1fr);
+  gap: var(--s3); align-items: center; padding: 9px var(--s4); border-bottom: 1px solid var(--rule); font-size: 14px;
+}
+.brow:last-child { border-bottom: 0; }
+.brow .name { font-weight: 600; overflow-wrap: anywhere; }
+.brow .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+.orow {
+  display: grid; grid-template-columns: minmax(160px, 1.3fr) 60px minmax(200px, 2fr) 100px 100px 90px;
+  gap: var(--s3); align-items: center; padding: 9px var(--s4); border-bottom: 1px solid var(--rule); font-size: 14px;
+}
+.orow:last-child { border-bottom: 0; }
+.orow .name { font-weight: 600; overflow-wrap: anywhere; }
+.build { max-width: var(--w, 1200px); margin: var(--s6) auto 0; text-align: center; }
+@media (max-width: 760px) {
+  .orow.list-head { display: none; }
+  .orow { display: flex; flex-wrap: wrap; gap: 2px var(--s3); font-size: 13.5px; }
+  .orow .name { flex: 1 0 100%; }
+  .orow [data-label]::after { content: ' ' attr(data-label); color: var(--ink-3); }
+}
+@media (max-width: 760px) {
+  .brow.list-head { display: none; }
+  .brow { display: flex; flex-wrap: wrap; gap: 2px var(--s3); font-size: 13.5px; }
+  .brow .name { flex: 1 0 100%; }
+  .brow [data-label]::after { content: ' ' attr(data-label); color: var(--ink-3); }
+}
 .frow { border-bottom: 1px solid var(--rule); text-decoration: none; font-size: 14px; }
 .frow:last-child { border-bottom: 0; }
 .frow:hover { background: color-mix(in srgb, var(--paper) 55%, var(--surface)); }
@@ -286,6 +318,7 @@ h3 { font-size: 19px; line-height: 1.25; }
 .note { font-size: 13px; color: var(--ink-2); max-width: 70ch; }
 
 /* ---------------------------------------------------------------- charts */
+.chart-title { font-size: 16px; margin-bottom: var(--s3); }
 .chart { position: relative; }
 .chart svg { display: block; width: 100%; overflow: visible; }
 .chart .grid line { stroke: var(--rule); stroke-width: 1; }
@@ -343,3 +376,14 @@ details.table th:first-child, details.table td:first-child { text-align: left; }
   .seg button { min-height: 40px; }
   .back { padding: 10px 0; }
 }
+
+/* ---------------------------------------------------------------- Toeplitz search (optional Z1 panel) */
+.tz { display: grid; gap: var(--s4); grid-template-columns: 1fr; }
+@media (min-width: 900px) { .tz { grid-template-columns: 1fr 1fr; } }
+.tz h3 { margin: 0 0 var(--s3); font-size: 15px; }
+.tz .facts { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); }
+.tz .note { margin: var(--s3) 0 0; }
+.tz-recent { list-style: none; margin: var(--s3) 0 0; padding: 0; border-top: 1px solid var(--rule); }
+.tz-recent li { display: grid; grid-template-columns: 5.5em minmax(0, 1fr) auto auto; gap: var(--s3); align-items: baseline;
+  padding: 6px 0; border-bottom: 1px solid var(--rule); font-size: 13.5px; }
+@media (max-width: 480px) { .tz-recent li { grid-template-columns: 5em minmax(0, 1fr) auto; } .tz-recent li > :last-child { display: none; } }

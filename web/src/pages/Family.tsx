@@ -2,7 +2,7 @@ import type { FamilyDetail, ConsoleEvent } from '../types'
 import { familyHref, useResource } from '../api'
 import { Glyph } from '../components/Glyph'
 import { HStack, Legend } from '../components/Charts'
-import { CERT_LABEL, HOST_LABEL, STATE_HELP, STATE_LABEL, readName, stateOf } from '../model'
+import { CERT_LABEL, HOST_LABEL, STATE_HELP, STATE_LABEL, STATUS_VERB, readName, stateOf } from '../model'
 import { ago, day, dayTime, hours, num } from '../format'
 
 const CPU_GROUPS: { key: string; label: string; color: string; parts: string[] }[] = [
@@ -11,7 +11,9 @@ const CPU_GROUPS: { key: string; label: string; color: string; parts: string[] }
   { key: 'screen', label: 'Screens', color: 'var(--c3)', parts: ['screen', 'sweep'] },
 ]
 
-const CLOSED_LABEL: Record<string, string> = { closed: 'Certified', solved: 'Solved', refuted: 'Refuted', zero: 'Reported' }
+const sentence = (x: string) => x.charAt(0).toUpperCase() + x.slice(1)
+
+const CLOSED_LABEL: Record<string, string> = { closed: 'Certified', solved: 'Certified (5% sample)', refuted: 'Refuted', zero: 'Reported' }
 
 export function Family({ name }: { name: string }) {
   const { data, error } = useResource<{ family: FamilyDetail; pushed: ConsoleEvent[] }>(`/api/families/${encodeURIComponent(name)}`)
@@ -22,6 +24,17 @@ export function Family({ name }: { name: string }) {
   const cpu = CPU_GROUPS.map((g) => ({ ...g, value: g.parts.reduce((a, p) => a + (f.cpu_parts[p] ?? 0), 0) })).filter((g) => g.value > 0)
   const trees = f.trees.filter((t) => t.kind === 'tree')
   const triage = f.trees.filter((t) => t.kind === 'triage')
+  const runningOn = f.running.map(HOST_LABEL).join(', ')
+  // the tree being worked on now: the latest one on a machine that is running this family
+  const live = trees
+    .filter((t) => f.running.includes(t.host))
+    .reduce<(typeof trees)[number] | null>((a, t) => (!a || (t.last ?? '') > (a.last ?? '') ? t : a), null)
+  // what was tried and what changed, oldest first: the collector's steps and the console's own status log
+  const timeline = [
+    ...f.events.map((e) => ({ t: e.t ?? e.start ?? '', kind: 'step' as const, e })),
+    ...data.pushed.map((e) => ({ t: e.t, kind: 'pushed' as const, e })),
+  ].sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : 0))
+  const third = !trees.length ? 'Hit the time cap' : triage.length ? 'Pending (triage: hit the time cap)' : 'Pending'
   return (
     <>
       <a className="back" href="#/families">
@@ -36,7 +49,7 @@ export function Family({ name }: { name: string }) {
         <span className="badge">
           <Glyph state={s} />
           {STATE_LABEL[s]}
-          {f.running.length > 0 && ` on ${f.running.map(HOST_LABEL).join(', ')}`}
+          {f.running.length > 0 && ` on ${runningOn}`}
         </span>
         <span className="badge">
           {f.status === 'zero' && f.cert !== 'none' ? `${CERT_LABEL[f.cert] ?? f.cert} on record, in conflict` : CERT_LABEL[f.cert] ?? f.cert}
@@ -45,12 +58,14 @@ export function Family({ name }: { name: string }) {
         {f.queued.length > 0 && <span className="badge">Listed in {f.queued.join(', ')}</span>}
       </div>
       <p className="reading">
-        {f.cert_detail || STATE_HELP[s]}
+        {f.cert_detail || (s === 'running' && runningOn ? `A solver on the ${runningOn} is working on it right now.` : STATE_HELP[s])}
         {f.parent ? (
           <>
             {' '}
             Parent: <a href={familyHref(f.parent)}>{f.parent}</a>.
           </>
+        ) : f.parent_name ? (
+          ` ${f.parent_name} is a smaller family inside this one, outside the families listed here. This family contains it, so it cannot have a colouring either.`
         ) : null}
       </p>
       {f.candidates?.length > 0 && (
@@ -85,13 +100,14 @@ export function Family({ name }: { name: string }) {
           </div>
           <div>
             <dt>Last worked</dt>
-            <dd>{f.last_t ? day(f.last_t) : '—'}</dd>
+            <dd>{f.running.length ? 'Now' : f.last_t ? day(f.last_t) : '—'}</dd>
           </div>
           <div>
             <dt>{CLOSED_LABEL[f.status] ?? 'Closed'}</dt>
             <dd>
               {f.closed_t ? day(f.closed_t) : '—'}
               {f.closed_t_source === 'parent' && <span className="faint"> (parent)</span>}
+              {f.closed_t_source === 'accepted' && <span className="faint"> (accepted)</span>}
             </dd>
           </div>
           <div>
@@ -124,30 +140,33 @@ export function Family({ name }: { name: string }) {
             <h3>What was tried</h3>
           </header>
           <ol className="timeline panel">
-            {f.events.map((e, i) => (
-              <li key={i}>
-                <span className="when">{e.t ? dayTime(e.t) : 'undated'}</span>
-                <span className="what">
-                  <b>{e.label}</b>
-                  {e.result && <> — {e.result}</>}
-                  <div className="meta">
-                    {[e.cpu_s ? `${hours(e.cpu_s)} CPU-h` : null, e.host ? HOST_LABEL(e.host) : null, e.detail ?? null, e.run ?? null]
-                      .filter(Boolean)
-                      .join('. ')}
-                  </div>
-                </span>
-              </li>
-            ))}
-            {data.pushed.map((e, i) => (
-              <li key={`p${i}`}>
-                <span className="when">{dayTime(e.t)}</span>
-                <span className="what">
-                  <b>{e.kind}</b>
-                  {e.result && <> — {e.result}</>}
-                  <div className="meta">{[HOST_LABEL(e.host), e.detail].filter(Boolean).join('. ')}</div>
-                </span>
-              </li>
-            ))}
+            {timeline.map((x, i) =>
+              x.kind === 'step' ? (
+                <li key={i}>
+                  <span className="when">{x.e.t ? dayTime(x.e.t) : 'undated'}</span>
+                  <span className="what">
+                    <b>{x.e.label}</b>
+                    {x.e.result && (
+                      <> — {live && x.e.kind === 'tree' && x.e.host === live.host && x.e.t === live.last ? 'running now' : x.e.result}</>
+                    )}
+                    <div className="meta">
+                      {[x.e.cpu_s ? `${hours(x.e.cpu_s)} CPU-h` : null, x.e.host ? HOST_LABEL(x.e.host) : null, x.e.detail ?? null, x.e.run ?? null]
+                        .filter(Boolean)
+                        .join('. ')}
+                    </div>
+                  </span>
+                </li>
+              ) : (
+                <li key={i}>
+                  <span className="when">{dayTime(x.e.t)}</span>
+                  <span className="what">
+                    <b>{x.e.kind === 'status' ? sentence(STATUS_VERB[x.e.to ?? ''] ?? `became ${x.e.to}`) : x.e.kind}</b>
+                    {x.e.kind !== 'status' && x.e.result && <> — {x.e.result}</>}
+                    <div className="meta">{[HOST_LABEL(x.e.host), x.e.detail].filter(Boolean).join('. ')}</div>
+                  </span>
+                </li>
+              ),
+            )}
           </ol>
         </section>
         <section>
@@ -162,7 +181,7 @@ export function Family({ name }: { name: string }) {
                 series={[
                   { key: 'c', label: 'Closed cubes', color: 'var(--st-sample)' },
                   { key: 's', label: 'Split further', color: 'var(--st-tried)' },
-                  { key: 'p', label: 'Pending', color: 'var(--st-parked)' },
+                  { key: 'p', label: third, color: 'var(--st-parked)' },
                 ]}
               />
               {[...trees, ...triage].map((t) => (
@@ -174,7 +193,7 @@ export function Family({ name }: { name: string }) {
                         : t.ledger_cert === 'full'
                           ? 'Certified tree'
                           : t.ledger_cert === 'sample'
-                            ? 'Solved tree'
+                            ? 'Certified tree (5% sample)'
                             : trees.length > 1 && !t.selected
                               ? 'Earlier attempt'
                               : 'Cube tree'}{' '}
@@ -186,12 +205,29 @@ export function Family({ name }: { name: string }) {
                     parts={[
                       { key: 'c', value: t.closed, color: 'var(--st-sample)', label: 'Closed' },
                       { key: 's', value: t.split, color: 'var(--st-tried)', label: 'Split' },
-                      { key: 'p', value: t.pending, color: 'var(--st-parked)', label: 'Pending' },
+                      { key: 'p', value: t.pending, color: 'var(--st-parked)', label: t.kind === 'triage' ? 'Hit the time cap' : 'Pending' },
                     ]}
                   />
                   <div className="meta num">
-                    {num(t.nodes)} cubes: {num(t.closed)} closed, {num(t.split)} split, {num(t.pending)} pending. Depth {t.depth}.{' '}
-                    {HOST_LABEL(t.host)}, {t.first ? `${day(t.first)} to ${day(t.last)}` : `last ${ago(t.last)}`}.
+                    {t.kind === 'triage' ? (
+                      <>
+                        {num(t.nodes)} sampled cubes at depth {t.depth}: {num(t.closed)} closed, {num(t.pending)} hit the time cap.
+                        {t.estimate_cpu_s
+                          ? ` The whole tree needs ${t.estimate_lower_bound ? 'at least' : 'about'} ${hours(t.estimate_cpu_s)} CPU-hours.`
+                          : ''}{' '}
+                      </>
+                    ) : (
+                      <>
+                        {num(t.nodes)} cubes: {num(t.closed)} closed, {num(t.split)} split, {num(t.pending)} pending. Depth {t.depth}.{' '}
+                      </>
+                    )}
+                    {HOST_LABEL(t.host)},{' '}
+                    {t === live
+                      ? `started ${day(t.first ?? t.last ?? '')}, running now`
+                      : t.first
+                        ? `${day(t.first)} to ${day(t.last)}`
+                        : `last ${ago(t.last)}`}
+                    .
                     {t.full_checked ? ' Every leaf proof checked.' : t.sample_checked ? ' 5% of leaf proofs checked.' : ''}
                     {t.open ? ' Left open.' : ''}
                     {t.measured_cpu_s != null && t.measured_cpu_s > t.cpu_s && (

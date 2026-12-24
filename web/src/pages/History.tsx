@@ -6,7 +6,7 @@ import { dayLabel, num } from '../format'
 
 const CLOSE_SERIES: Series[] = [
   { key: 'full', label: 'Certified (every proof checked)', color: 'var(--st-certified)' },
-  { key: 'sample', label: 'Solved (5% sample checked)', color: 'var(--st-sample)' },
+  { key: 'sample', label: 'Certified (5% sample)', color: 'var(--st-sample)' },
   { key: 'pending', label: 'Refuted, check pending', color: 'var(--st-pending)' },
 ]
 
@@ -21,6 +21,9 @@ const KIND_SERIES: Series[] = [
   { key: 'pass', label: 'Whole-family passes', color: 'var(--c2)' },
   { key: 'triage', label: 'Triage trees', color: 'var(--c3)' },
   { key: 'screen', label: 'Screens', color: 'var(--c4)' },
+  { key: 'toeplitz', label: 'Toeplitz search', color: 'var(--c5)' },
+  { key: 'below', label: 'Test below 282', color: 'var(--c6)' },
+  { key: 'orbit', label: 'Smaller families', color: 'var(--c7)' },
 ]
 
 function TreeCoverage({ summary }: { summary?: Summary }) {
@@ -97,14 +100,14 @@ export function History({ summary }: { summary?: Summary }) {
         <header>
           <h2>Verdicts over time</h2>
           <p className="num">
-            {`${num(tot.full ?? 0)} certified, ${num(tot.sample ?? 0)} solved on a sample`}
+            {`${num(tot.full ?? 0)} certified, ${num(tot.sample ?? 0)} certified on a 5% sample`}
             {tot.pending ? `, ${num(tot.pending)} refuted with the check pending` : ''}
           </p>
         </header>
         <p className="lede" style={{ marginTop: 0, marginBottom: 'var(--s4)' }}>
-          Each family counts from the day it was refuted or its proof was checked, coloured by how well that proof is
+          Each family counts from the day it was refuted, its proof was checked, or a proof of another family was first accepted for it, coloured by how well that proof is
           checked today. Families closed before December carry their checking date.
-          {undated ? ` ${num(undated)} with no date anywhere in their records are counted in the totals above but not drawn.` : ''}
+          {undated ? ` ${num(undated)} with no known date are counted in the totals above but not drawn.` : ''}
         </p>
         <div className="panel">
           <Legend series={CLOSE_SERIES} />
@@ -148,7 +151,9 @@ export function History({ summary }: { summary?: Summary }) {
           </div>
         </header>
         <p className="lede" style={{ marginTop: 0, marginBottom: 'var(--s4)' }}>
-          Solver CPU-hours from the cube-tree logs and the whole-family pass records. Proof checking is not included.
+          Solver CPU-hours from the screens, cube-tree logs, whole-family pass records, the Toeplitz search, the test below 282
+          and the smaller families inside the open ones. A proof that settles many families is counted once.
+          Proof checking is not included.
           Tree work merged home from rented boxes counts under the M4.
         </p>
         <TreeCoverage summary={summary} />

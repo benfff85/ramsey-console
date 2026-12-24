@@ -39,6 +39,7 @@ export function StackedBars({
   xLabel,
   unit,
   height = 220,
+  fmt,
 }: {
   data: Record<string, number | string>[]
   xKey: string
@@ -46,9 +47,12 @@ export function StackedBars({
   xLabel: (x: string) => string
   unit: string
   height?: number
+  /** how to write a value on the axis and in the tooltip (default: whole numbers) */
+  fmt?: (v: number) => string
 }) {
   const [ref, width] = useWidth<HTMLDivElement>()
   const [hover, setHover] = useState<number | null>(null)
+  const write = fmt ?? ((v: number) => num(Math.round(v)))
   const padL = 40
   const padB = 22
   const plotW = Math.max(100, width - padL)
@@ -71,7 +75,7 @@ export function StackedBars({
         <g className="axis">
           {ticks(max).map((t) => (
             <text key={t} x={padL - 6} y={y(t) + 4} textAnchor="end">
-              {short(t)}
+              {fmt ? fmt(t) : short(t)}
             </text>
           ))}
           {data.map((d, i) =>
@@ -128,12 +132,15 @@ export function StackedBars({
             .map((s) => (
               <div key={s.key}>
                 <span className="sw" style={{ background: s.color, marginRight: 6 }} />
-                {s.label}: <span className="num">{num(Math.round(Number(h[s.key])))}</span> {unit}
+                {s.label}: <span className="num">{write(Number(h[s.key]))}</span> {unit}
               </div>
             ))}
-          <div className="num">
-            Total {num(Math.round(totals[hover]))} {unit}
-          </div>
+          {series.length > 1 && (
+            <div className="num">
+              Total {write(totals[hover])} {unit}
+            </div>
+          )}
+          {typeof h.note === 'string' && <div className="num">{h.note}</div>}
         </div>
       )}
     </div>

@@ -18,6 +18,7 @@
     <key>CONSOLE_COLLECTOR</key>
     <string>@PYTHON@,-B,@HOME@/.ramsey-console/app/collector/collect.py</string>
     <key>CONSOLE_M1_HOST</key><string>@M1_HOST@</string>
+    <key>CONSOLE_M1_TREES</key><string>@M1_TREES@</string>
     <key>CONSOLE_SCRATCH</key><string>@SCRATCH@</string>
     <key>PATH</key><string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>

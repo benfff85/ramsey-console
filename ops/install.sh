@@ -13,13 +13,13 @@ mkdir -p "$H/app/collector"
 cp collector/collect.py "$H/app/collector/collect.py.new"
 mv "$H/app/collector/collect.py.new" "$H/app/collector/collect.py"
 [ -f "$H/ingest.token" ] || { (umask 077; openssl rand -hex 24 > "$H/ingest.token"); echo "created $H/ingest.token"; }
-# machine-specific settings (Java, Python, the M1's ssh host, the scratch volume) live in ops/local.env, not in git
+# machine-specific settings (Java, Python, the M1's ssh host and tree folder, the scratch volume) live in ops/local.env, not in git
 [ -f ops/local.env ] && . ./ops/local.env
 JAVA=${JAVA:-/opt/homebrew/opt/openjdk/bin/java}
 PYTHON=${PYTHON:-/usr/bin/python3}
 P="$HOME/Library/LaunchAgents/com.setminusx.ramsey-console.plist"
 sed -e "s|@JAVA@|$JAVA|g" -e "s|@PYTHON@|$PYTHON|g" -e "s|@HOME@|$HOME|g" -e "s|@REPO@|$PWD|g" \
-    -e "s|@M1_HOST@|${M1_HOST:-}|g" -e "s|@SCRATCH@|${SCRATCH:-}|g" ops/com.setminusx.ramsey-console.plist.in > "$P.new"
+    -e "s|@M1_HOST@|${M1_HOST:-}|g" -e "s|@M1_TREES@|${M1_TREES:-}|g" -e "s|@SCRATCH@|${SCRATCH:-}|g" ops/com.setminusx.ramsey-console.plist.in > "$P.new"
 plutil -lint "$P.new" >/dev/null
 mv "$P.new" "$P"
 launchctl bootout "gui/$(id -u)/com.setminusx.ramsey-console" 2>/dev/null || true

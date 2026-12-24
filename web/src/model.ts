@@ -1,6 +1,6 @@
 import type { FamilyRow } from './types'
 
-/** What a family's cell shows. Closed (certified) and solved (5% sample) are different verdicts, never merged. */
+/** What a family's cell shows. Closed (every proof checked) and solved (certified on a 5% sample) are different verdicts, never merged. */
 export type State = 'certified' | 'sample' | 'pending' | 'running' | 'queued' | 'parked' | 'tried' | 'unstarted' | 'zero'
 
 export const STATES: State[] = ['zero', 'certified', 'sample', 'pending', 'running', 'queued', 'parked', 'tried', 'unstarted']
@@ -8,9 +8,9 @@ export const STATES: State[] = ['zero', 'certified', 'sample', 'pending', 'runni
 export const STATE_LABEL: Record<State, string> = {
   zero: 'Candidate colouring',
   certified: 'Certified',
-  sample: 'Solved, 5% sample checked',
+  sample: 'Certified (5% sample)',
   pending: 'Refuted, check pending',
-  running: 'Running now',
+  running: 'Solving directly',
   queued: 'Queued',
   parked: 'Parked tree',
   tried: 'Tried, still open',
@@ -20,9 +20,9 @@ export const STATE_LABEL: Record<State, string> = {
 export const STATE_HELP: Record<State, string> = {
   zero: 'A solver reported a colouring with no one-colour K8. It means nothing until it is verified independently.',
   certified: 'Closed: refuted, and every proof was checked by an independent checker (or it follows from a family that was).',
-  sample: 'Solved by a cube tree; a random 5% of its leaf proofs were checked. Not certified until every leaf is.',
+  sample: 'Solved by a cube tree that covers the whole family; a random 5% of its leaf proofs were checked.',
   pending: 'The solver refuted it; the proof check has not finished.',
-  running: 'A solver process on the M4 or M1 is working on it right now.',
+  running: 'A solver is working on it right now.',
   queued: 'Lined up in a whole-family pass, or claimed in a rented box’s current batch.',
   parked: 'A cube tree was started and saved; it waits for more time.',
   tried: 'Whole-family passes or a triage tree ran without a verdict.',
@@ -60,7 +60,7 @@ export const STATUS_OPTIONS: [string, string][] = [
   ['searching', 'Still searching'],
   ['zero', 'Candidate colouring'],
   ['closed', 'Closed (certified)'],
-  ['solved', 'Solved (5% sample)'],
+  ['solved', 'Certified (5% sample)'],
   ['refuted', 'Refuted, check pending'],
   ['running', 'Running'],
   ['queued', 'Queued'],
@@ -105,6 +105,19 @@ export function readName(r: FamilyRow): string {
 
 function listJoin(xs: string[]): string {
   return xs.length <= 2 ? xs.join(' and ') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1]
+}
+
+/** What a status change did to a family, as the feeds phrase it ("y… started running on M1"). */
+export const STATUS_VERB: Record<string, string> = {
+  closed: 'was certified',
+  solved: 'was certified on a 5% sample',
+  refuted: 'was refuted',
+  running: 'started running',
+  parked: 'parked',
+  tried: 'ran out of time',
+  queued: 'was queued',
+  zero: 'reported a candidate colouring',
+  'not started': 'reset',
 }
 
 export const HOST_LABEL = (id: string | null | undefined): string => {

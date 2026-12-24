@@ -5,5 +5,6 @@ set -e
 cd "$(dirname "$0")"
 (cd web && { [ -d node_modules ] || npm ci --no-audit --no-fund; } && npm run build)
 MVN=${MVN:-$PWD/.tools/apache-maven-3.9.11/bin/mvn}
+rm -rf target/classes/static          # or every earlier web bundle stays in the jar
 "$MVN" -q -B -DskipTests package
 ls -la target/ramsey-console-0.1.0.jar

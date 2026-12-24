@@ -6,6 +6,7 @@ import { Families } from './pages/Families'
 import { Family } from './pages/Family'
 import { Machines } from './pages/Machines'
 import { History } from './pages/History'
+import { Below } from './pages/Below'
 import { ago } from './format'
 
 const TABS: { path: string; label: string; icon: React.ReactNode }[] = [
@@ -32,6 +33,16 @@ const TABS: { path: string; label: string; icon: React.ReactNode }[] = [
         <circle cx="3.5" cy="6" r="1.2" fill="currentColor" />
         <circle cx="3.5" cy="12" r="1.2" fill="currentColor" />
         <circle cx="3.5" cy="18" r="1.2" fill="currentColor" />
+      </svg>
+    ),
+  },
+  {
+    path: '/below',
+    label: 'Below 282',
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M3 4h18" />
+        <path d="M12 8v12M7 15l5 5 5-5" />
       </svg>
     ),
   },
@@ -75,6 +86,8 @@ export function App() {
     page = <Family name={decodeURIComponent(route.path.slice(3))} />
   } else if (route.path === '/families') {
     page = rows.length ? <Families rows={rows} params={route.params} /> : <Loading what="families" error={families.error} />
+  } else if (route.path === '/below') {
+    page = summary.data ? <Below b={summary.data.below282} params={route.params} /> : <Loading what="the test" error={summary.error} />
   } else if (route.path === '/machines') {
     page = <Machines summary={summary.data} />
   } else if (route.path === '/history') {
@@ -112,6 +125,7 @@ export function App() {
           </p>
         )}
         {page}
+        <p className="note build">Console build {__BUILD__}</p>
       </main>
       <nav className="tabbar" aria-label="Sections">
         {TABS.map((t) => (

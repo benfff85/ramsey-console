@@ -73,6 +73,12 @@ public class Store {
                 CREATE TABLE IF NOT EXISTS candidate (
                   family TEXT NOT NULL, source TEXT NOT NULL, t TEXT, first_seen TEXT NOT NULL,
                   PRIMARY KEY (family, source))""");
+        // the below-282 test: ~64,000 small families, one plain row each, kept apart from the 282-286 families
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS below282 (
+                  name TEXT PRIMARY KEY, n INTEGER NOT NULL, parts INTEGER NOT NULL, outcome TEXT NOT NULL, cpu_s REAL NOT NULL,
+                  host TEXT, t TEXT, recounted INTEGER NOT NULL)""");
+        jdbc.execute("CREATE INDEX IF NOT EXISTS below282_outcome ON below282(outcome, n)");
         String v = meta("version");
         version.set(v == null ? 0 : Long.parseLong(v));
     }
@@ -178,8 +184,7 @@ public class Store {
                     e.put("to", status);
                     e.put("cert_from", prev == null ? null : prev[2]);
                     e.put("cert_to", cert);
-                    String host = lastHost(f);
-                    e.put("host", host);
+                    e.put("host", statusHost(f, status));
                     pending.add(e);
                 }
             }
@@ -216,14 +221,98 @@ public class Store {
             putMeta("generated", String.valueOf(snap.get("generated")));
             putMeta("vast", json.writeValueAsString(snap.getOrDefault("vast", Map.of())));
             putMeta("passes", json.writeValueAsString(snap.getOrDefault("passes", List.of())));
+            // the optional Z1 panel: the collector allowlists it; an older collector sends none, which clears it
+            putMeta("toeplitz", json.writeValueAsString(snap.getOrDefault("toeplitz", Map.of())));
+            // the work on smaller families inside the open ones (12-24); an older collector sends none, which clears it
+            putMeta("orbit", json.writeValueAsString(snap.getOrDefault("orbit", Map.of())));
             putMeta("candidates", json.writeValueAsString(snap.getOrDefault("candidates", List.of())));
             putMeta("ledger", json.writeValueAsString(snap.getOrDefault("ledger", Map.of())));
             putMeta("warnings", json.writeValueAsString(snap.getOrDefault("warnings", List.of())));
             putMeta("coverage", json.writeValueAsString(snap.getOrDefault("coverage", Map.of())));
             putMeta(MODEL_KEY, model);
+            ingestBelow(snap);
             return bump();
         });
         return new IngestResult(fams.size(), changed[0], events[0], v);
+    }
+
+    /** The below-282 test's rows (name, n, parts, outcome, cpu_s, host, t, recounted): only changed ones are written. A
+     *  snapshot without them keeps what was seen. */
+    @SuppressWarnings("unchecked")
+    private void ingestBelow(Map<String, Object> snap) {
+        if (!(snap.get("below282") instanceof Map<?, ?> summary) || !(snap.get("below282_rows") instanceof List<?> rows)) {
+            return;
+        }
+        Map<String, List<Object>> old = new HashMap<>();
+        jdbc.query("SELECT name, outcome, cpu_s, recounted FROM below282", rs -> {
+            old.put(rs.getString(1), List.of(rs.getString(2), rs.getDouble(3), rs.getInt(4)));
+        });
+        List<Object[]> batch = new ArrayList<>();
+        for (List<Object> r : (List<List<Object>>) rows) {
+            int recounted = Boolean.TRUE.equals(r.get(7)) ? 1 : 0;
+            double cpu = ((Number) r.get(4)).doubleValue();
+            if (!List.of(r.get(3), cpu, recounted).equals(old.get((String) r.get(0)))) {
+                batch.add(new Object[]{r.get(0), r.get(1), r.get(2), r.get(3), cpu, r.get(5), r.get(6), recounted});
+            }
+        }
+        jdbc.batchUpdate("""
+                INSERT INTO below282(name, n, parts, outcome, cpu_s, host, t, recounted) VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(name) DO UPDATE SET n = excluded.n, parts = excluded.parts, outcome = excluded.outcome,
+                  cpu_s = excluded.cpu_s, host = excluded.host, t = excluded.t, recounted = excluded.recounted""", batch);
+        putMeta("below282", json.writeValueAsString(summary));
+    }
+
+    /** One page of the below-282 families, with the number that match. */
+    public Map<String, Object> below(String outcome, String size, Integer nmin, Integer nmax, String q, String sort,
+                                     int offset, int limit) {
+        StringBuilder where = new StringBuilder(" WHERE 1 = 1");
+        List<Object> args = new ArrayList<>();
+        if (outcome != null && !outcome.isBlank()) {
+            where.append(" AND outcome = ?");
+            args.add(outcome);
+        }
+        if ("small".equals(size) || "large".equals(size)) {
+            where.append("small".equals(size) ? " AND parts <= 100" : " AND parts > 100");
+        }
+        if (nmin != null) {
+            where.append(" AND n >= ?");
+            args.add(nmin);
+        }
+        if (nmax != null) {
+            where.append(" AND n <= ?");
+            args.add(nmax);
+        }
+        if (q != null && !q.isBlank()) {
+            where.append(" AND instr(lower(name), lower(?)) > 0");
+            args.add(q.strip());
+        }
+        String order = switch (sort == null ? "" : sort) {
+            case "parts" -> "parts DESC";
+            case "cpu" -> "cpu_s DESC";
+            case "last" -> "t DESC";
+            case "name" -> "name";
+            default -> "n DESC";
+        };
+        Integer total = jdbc.queryForObject("SELECT count(*) FROM below282" + where, Integer.class, args.toArray());
+        args.add(limit);
+        args.add(offset);
+        List<Map<String, Object>> rows = jdbc.query("SELECT * FROM below282" + where + " ORDER BY " + order
+                + ", name LIMIT ? OFFSET ?", (rs, i) -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("name", rs.getString("name"));
+            m.put("n", rs.getInt("n"));
+            m.put("parts", rs.getInt("parts"));
+            m.put("outcome", rs.getString("outcome"));
+            m.put("cpu_s", rs.getDouble("cpu_s"));
+            m.put("host", rs.getString("host"));
+            m.put("t", rs.getString("t"));
+            m.put("recounted", rs.getInt("recounted") == 1);
+            return m;
+        }, args.toArray());
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("total", total);
+        out.put("rows", rows);
+        return out;
     }
 
     private static Map<String, Object> row(Map<String, Object> f) {
@@ -282,6 +371,25 @@ public class Store {
             }
         }
         return n;
+    }
+
+    /** The machine a status change happened on: the one now running it (or holding it in a batch), else the last
+     *  one to finish a step on it. The last finished step alone named the M4 when the M1 started a pass (12-21). */
+    @SuppressWarnings("unchecked")
+    private static String statusHost(Map<String, Object> f, String status) {
+        String key = "running".equals(status) ? "running" : "queued".equals(status) ? "claimed" : null;
+        if (key != null && f.get(key) instanceof List<?> l && !l.isEmpty() && l.getFirst() != null) {
+            return l.getFirst().toString();
+        }
+        if ("parked".equals(status)) {      // parked = a saved cube tree waits: the machine holding the latest one
+            List<Map<String, Object>> ev = (List<Map<String, Object>>) f.getOrDefault("events", List.of());
+            for (int i = ev.size() - 1; i >= 0; i--) {
+                if ("tree".equals(ev.get(i).get("kind")) && ev.get(i).get("host") != null) {
+                    return ev.get(i).get("host").toString();
+                }
+            }
+        }
+        return lastHost(f);
     }
 
     @SuppressWarnings("unchecked")

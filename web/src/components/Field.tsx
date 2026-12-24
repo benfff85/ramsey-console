@@ -67,7 +67,7 @@ function FieldRow({ order, list }: { order: string; list: { r: FamilyRow; s: Sta
           <a href={`#/families?n=${order}`}>{ORDER_TITLE[order]}</a>
         </h3>
         <span className="num">
-          {num(certified)} certified{solved ? `, ${num(solved)} solved` : ''} of {num(list.length)}.{' '}
+          {num(certified)} certified{solved ? `, ${num(solved)} on a 5% sample` : ''} of {num(list.length)}.{' '}
           <a href={`#/families?n=${order}`}>List them</a>
         </span>
       </div>

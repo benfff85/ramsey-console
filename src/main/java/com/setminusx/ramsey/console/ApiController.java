@@ -77,6 +77,17 @@ public class ApiController {
         return cached(req, "summary", this::buildSummary);
     }
 
+    /** The below-282 test's families. The server pages them (~64,000 rows); not cached, since the filters are free text. */
+    @GetMapping("/below282")
+    public ResponseEntity<String> below(@RequestParam(required = false) String outcome, @RequestParam(required = false) String size,
+                                        @RequestParam(required = false) Integer nmin, @RequestParam(required = false) Integer nmax,
+                                        @RequestParam(required = false) String q, @RequestParam(required = false) String sort,
+                                        @RequestParam(defaultValue = "0") int offset, @RequestParam(defaultValue = "100") int limit) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noCache()).contentType(MediaType.APPLICATION_JSON)
+                .body(json.writeValueAsString(store.below(outcome, size, nmin, nmax, q, sort, Math.max(0, offset),
+                        Math.max(1, Math.min(limit, 500)))));
+    }
+
     @GetMapping("/history")
     public ResponseEntity<String> history(WebRequest req) {
         return cached(req, "history", this::buildHistory);
@@ -110,6 +121,9 @@ public class ApiController {
         out.put("collector", parse(store.meta("collector"), Map.of()));
         out.put("vast", parse(store.meta("vast"), Map.of()));
         out.put("passes", parse(store.meta("passes"), List.of()));
+        out.put("toeplitz", parse(store.meta("toeplitz"), Map.of()));
+        out.put("orbit", parse(store.meta("orbit"), Map.of()));
+        out.put("below282", parse(store.meta("below282"), Map.of()));
         out.put("candidates", parse(store.meta("candidates"), List.of()));
         out.put("ledger", parse(store.meta("ledger"), Map.of()));
         out.put("warnings", parse(store.meta("warnings"), List.of()));
@@ -158,7 +172,7 @@ public class ApiController {
         out.put("daily", daily);
         // families closed or solved per day, by the certificate each holds today: full (closed), sample (solved on a
         // 5% check) and pending (refuted, check not done); with no recorded closing time the last-worked time stands
-        // in, so the totals match the Overview
+        // in, except for a family settled through another one, which then counts as undated
         Map<String, Map<String, Integer>> byDay = new TreeMap<>();
         Map<String, Integer> totals = new LinkedHashMap<>(Map.of("full", 0, "sample", 0, "pending", 0, "undated", 0));
         for (Map<String, Object> r : store.closureRows()) {
@@ -170,6 +184,9 @@ public class ApiController {
             };
             totals.merge(cert, 1, Integer::sum);
             Object t = row.get("closed_t") instanceof String ct && ct.length() >= 10 ? ct : row.get("last_t");
+            if ("restriction".equals(row.get("via")) && !(row.get("closed_t") instanceof String)) {
+                t = null;       // its own last attempt says nothing about when another family's proof settled it
+            }
             if (!(t instanceof String s) || s.length() < 10) {
                 totals.merge("undated", 1, Integer::sum);
                 continue;
