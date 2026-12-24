@@ -254,7 +254,7 @@ export interface OrbitCloses {
   sample: [number, number]
 }
 
-export type OrbitState = 'running' | 'pending' | 'full' | 'sampled' | 'witness' | 'rejected' | 'operational' | 'cleared' | 'paused'
+export type OrbitState = 'running' | 'checking' | 'pending' | 'full' | 'sampled' | 'witness' | 'rejected' | 'operational' | 'cleared' | 'paused'
 
 /** The case trees on smaller families inside the open ones (collector field `orbit`, version 1). */
 export interface Orbit {

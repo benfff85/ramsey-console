@@ -858,7 +858,7 @@ def orbit_tree_logs(folder, base, name):
     return [p for p in (os.path.join(folder, base, 'run.log'), os.path.join(folder, name + '.log')) if os.path.isfile(p)]
 
 
-def read_orbit(cache, running, m1t, verdict):
+def read_orbit(cache, running, checking, m1t, verdict):
     """The summary, and the solver CPU by day and machine, each attempt once. A tree the M1 finished is copied to the M4: the copy
     is read when it is complete, else the M1's own figures, never both. VERDICT: family -> 'full', 'sample' or None today."""
     if not os.path.isdir(ORBIT):
@@ -913,11 +913,11 @@ def read_orbit(cache, running, m1t, verdict):
     for name, t in trees.items():
         st = states.get(name, {}).get('state')
         on = sorted(set(running.get(name, [])) & {'m4', 'm1'})
-        state = 'running' if on else st if st in ORBIT_STATES else {'zero': 'witness', 'none': 'pending'}.get((out.get(name) or [0, ''])[1], 'paused')
+        state = 'running' if on else 'checking' if name in checking else st if st in ORBIT_STATES else {'zero': 'witness', 'none': 'pending'}.get((out.get(name) or [0, ''])[1], 'paused')
         pts, m = info.get(name, (None, None))
         rows.append({'name': name, 'points': pts, 'parts': m, 'host': on[0] if on else t['host'], 'state': state, 'cpu_h': round(t['cpu_s'] / 3600, 1),
                      'cases': t['cases'], 'cases_done': t['cases_done'], 'last': t['last'], 'closes': closes.get(name) or {'full': [0, 0], 'sample': [0, 0]}})
-    order = ('running', 'rejected', 'operational', 'pending', 'cleared', 'paused', 'full', 'sampled', 'witness')
+    order = ('running', 'checking', 'rejected', 'operational', 'pending', 'cleared', 'paused', 'full', 'sampled', 'witness')
     rows.sort(key=lambda t: (order.index(t['state']), -(t['closes']['full'][0] + t['closes']['sample'][0]), t['name']))
     others = [k for k in closes if k not in trees]
     try:
@@ -1117,6 +1117,7 @@ def main():
 
     # running now: M4 process list, M1 over ssh, GB10 boxes
     running = collections.defaultdict(list)       # a solver process is on it now (M4/M1 process lists)
+    checking = set()                              # its finished tree's proofs are being checked: not solving
     claimed = collections.defaultdict(list)       # in a machine's batch (a GB10 claims 152 at a time) or a claim file
     m4 = {'id': 'm4', 'name': 'M4 Max', 'kind': 'home', 'cores': 16, 'lanes_target': 18, 'busy': 0,
           'online': True, 'last_seen': iso(NOW), 'source': 'collector', 'jobs': [], 'notes': []}
@@ -1131,6 +1132,8 @@ def main():
             m4['busy'] += 1
             for nm in set(WAVE.findall(line)):
                 running[nm].append('m4')
+        elif 'cube_tree.py check' in line:
+            checking.update(WAVE.findall(line))
         elif 'cube_tree.py' in line:
             for nm in set(WAVE.findall(line)):
                 running[nm].append('m4')
@@ -1571,7 +1574,7 @@ def main():
 
     # ---------------------------------------------------------------- hosts' jobs
     grade = {f['name']: {'closed': 'full', 'solved': 'sample'}.get(f['status']) if f['via'] == 'restriction' else None for f in out_fams}
-    orbit = read_orbit(cache, running, m1_trees_data(m1, os.path.join(os.path.dirname(M1_TREES), 'orbit') if M1_TREES else '', 'm1-orbit.json',
+    orbit = read_orbit(cache, running, checking, m1_trees_data(m1, os.path.join(os.path.dirname(M1_TREES), 'orbit') if M1_TREES else '', 'm1-orbit.json',
                                                      M1_CACHE + '-orbit') if os.path.isdir(ORBIT) else None, grade.get)
     for d, by_host in (orbit['days'] if orbit else {}).items():
         for h, c in by_host.items():

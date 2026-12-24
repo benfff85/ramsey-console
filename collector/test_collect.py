@@ -713,6 +713,16 @@ class OrbitSnapshot(unittest.TestCase):
             self.assertEqual(D['2026-12-24']['cpu_by_kind']['orbit'], 12.0)       # other fixture trees have no log and take today's date
             self.assertEqual({d: h for d, h in D.items() if d < '2026-12-23'}, {d: h for d, h in B.items() if d < '2026-12-23'})
 
+    def test_a_proof_check_is_not_a_solve(self):
+        import collect
+        old, collect.ORBIT, collect.LG = (collect.ORBIT, collect.LG), os.path.join(self.sf, 'results', 'orbit-restriction-20261223'), os.path.join(self.sf, 'results', 'ledger')
+        try:
+            o = collect.read_orbit(collect.Cache(tempfile.mkdtemp()), {'y22_22_a3': ['m4']}, {'y20_20_a3'}, None, lambda f: 'sample')
+        finally:
+            collect.ORBIT, collect.LG = old
+        self.assertEqual([(t['name'], t['state']) for t in o['summary']['trees'][:2]], [('y22_22_a3', 'running'), ('y20_20_a3', 'checking')])
+        self.assertEqual([t['name'] for t in o['active']], ['y22_22_a3'])
+
     def test_no_new_family_rows_and_nothing_private(self):
         names = {f['name'] for f in self.snaps[0]['families']} - {f['name'] for f in self.base['families']}
         self.assertEqual(names, {'y40_20-10_a3', 'y42_20-20_a3', 'y44_20-14_a3'})

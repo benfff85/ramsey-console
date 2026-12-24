@@ -4,6 +4,7 @@ import { ago, num } from '../format'
 
 const STATE: Record<OrbitState, string> = {
   running: 'Running',
+  checking: 'Checking every proof',
   pending: 'Refuted, proof check pending',
   full: 'Empty, every proof checked',
   sampled: 'Empty, 5% of proofs checked',
@@ -69,7 +70,7 @@ export function OrbitPanel({ o }: { o?: Partial<Orbit> }) {
         </div>
         {o.trees.map((t) => {
           const c = pair(t.closes)
-          const done = t.state === 'full' || t.state === 'sampled'
+          const done = t.state === 'full' || t.state === 'sampled' || c.all > 0       // a sampled tree keeps its results while all its proofs are checked
           return (
             <div className="orow" role="row" key={t.name}>
               <span className="name" role="cell">
