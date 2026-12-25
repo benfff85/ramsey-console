@@ -342,6 +342,7 @@ def read_tree(nodes, logs):
     if not logs:
         return summary, None
     day = collections.Counter()
+    rented = collections.Counter()              # the part of it between the two marks a GB10's log is merged with
     logged = collections.Counter()
     seen = set()
     first = last = None
@@ -350,7 +351,12 @@ def read_tree(nodes, logs):
     zero_lines = []
     for path in logs:
         with open(path, errors='replace') as f:
+            on_box = False
             for line in f:
+                if '--- resumed on a GB10 ' in line:
+                    on_box = True
+                elif line.startswith('--- end of the GB10 log ---'):
+                    on_box = False
                 stamp = STAMP.match(line)
                 t = stamp.group(1) if stamp else None
                 if t:
@@ -366,6 +372,8 @@ def read_tree(nodes, logs):
                         seen.add(key)
                         amount = round(float(m.group(7)) * 100)
                         day[m.group(1)] += amount
+                        if on_box:
+                            rented[m.group(1)] += amount
                         logged[int(m.group(3))] += amount
                     continue
                 if line.startswith('full check '):
@@ -385,7 +393,7 @@ def read_tree(nodes, logs):
                 if line.strip():
                     tail = line.strip()[:240]
     extra = sum(max(0, v - saved.get(i, 0)) for i, v in logged.items()) if nodes else 0
-    return summary, {'day': {k: v / 100 for k, v in day.items()}, 'first': first, 'last': last,
+    return summary, {'day': {k: v / 100 for k, v in day.items()}, 'day_gb10': {k: v / 100 for k, v in rented.items()}, 'first': first, 'last': last,
                      'flags': flags, 'tail': tail, 'zero_lines': zero_lines[:5],
                      'log_cpu': sum(day.values()) / 100, 'extra_cpu': extra / 100}
 
@@ -858,9 +866,10 @@ def orbit_tree_logs(folder, base, name):
     return [p for p in (os.path.join(folder, base, 'run.log'), os.path.join(folder, name + '.log')) if os.path.isfile(p)]
 
 
-def read_orbit(cache, running, checking, m1t, verdict):
+def read_orbit(cache, running, checking, m1t, verdict, boxes=None):
     """The summary, and the solver CPU by day and machine, each attempt once. A tree the M1 finished is copied to the M4: the copy
-    is read when it is complete, else the M1's own figures, never both. VERDICT: family -> 'full', 'sample' or None today."""
+    is read when it is complete, else the M1's own figures, never both. A tree on a GB10 is read from the
+    controller's summary: its cpu_s holds the earlier work done here too, its days only the box's own. VERDICT: family -> 'full', 'sample' or None today."""
     if not os.path.isdir(ORBIT):
         return None
     try:
@@ -870,12 +879,22 @@ def read_orbit(cache, running, checking, m1t, verdict):
         states = {}
     info = {r[3]: (to_int(r[4]), to_int(r[5])) for r in tsv(os.path.join(ORBIT, 'restrictions.tsv')) if len(r) > 5}
     out = {r[0]: r for r in tsv(os.path.join(ORBIT, 'trees.tsv')) if len(r) >= 4}
+    try:
+        with open(os.path.join(GQ, 'orbit-live.json')) as f:                     # written by the GB10 controller: this service cannot read the external drive
+            live = json.load(f)['boxes']
+    except (OSError, ValueError, KeyError):
+        live = {}
     folder = os.path.join(ORBIT, 'trees')
     days, trees = collections.defaultdict(lambda: collections.defaultdict(float)), {}
 
     def add(name, host, summ, lg):
+        away = (lg or {}).get('day_gb10') or {}
         for d, c in ((lg or {}).get('day') or {}).items():
-            days[d][host] += c
+            box = c if host.startswith('gb10-') else away.get(d, 0)
+            if box:
+                days[d]['gb10'] += box
+            if c > box:
+                days[d]['m4' if host.startswith('gb10') else host] += c - box
         if name:
             st = summ['states']
             trees[name] = {'host': host, 'cpu_s': max(summ['cpu'], (lg or {}).get('log_cpu') or 0), 'cases': summ['nodes'],
@@ -887,9 +906,14 @@ def read_orbit(cache, running, checking, m1t, verdict):
             continue
         name = base[2:] if base.startswith('t-') else None                  # pilot10-NAME: CPU only
         logs = orbit_tree_logs(folder, base, name or base)
-        res = cache.get('orbit1', np_, lambda _: read_tree(np_, logs), logs)
+        res = cache.get('orbit2', np_, lambda _: read_tree(np_, logs), logs)
         if res:
-            add(name, 'm1' if name in out and 'on the M1' in out[name][3] else 'm4', *res)
+            note = out[name][3] if name in out else ''
+            add(name, 'm1' if 'on the M1' in note else 'gb10' if 'on a GB10' in note else 'm4', *res)
+    for iid, b in sorted((boxes or {}).items()):
+        for name, t in sorted((live.get(iid) or {}).items()):
+            if 't-' + name in (b.get('trees') or {}):                           # else merged since, and read above
+                add(name, f'gb10-{iid}', {'states': {'closed': t['done']}, 'cpu': t['cpu_s'], 'nodes': t['cases']}, {'day': t['day'], 'last': t.get('last')})
     for base, t in sorted(((m1t or {}).get('trees') or {}).items()):
         name = TREE_PREFIX.sub(r'\2', base)
         if name not in trees:
@@ -912,7 +936,7 @@ def read_orbit(cache, running, checking, m1t, verdict):
     rows = []
     for name, t in trees.items():
         st = states.get(name, {}).get('state')
-        on = sorted(set(running.get(name, [])) & {'m4', 'm1'})
+        on = sorted(h for h in set(running.get(name, [])) if h in ('m4', 'm1') or h.startswith('gb10-'))
         state = 'running' if on else 'checking' if name in checking else st if st in ORBIT_STATES else {'zero': 'witness', 'none': 'pending'}.get((out.get(name) or [0, ''])[1], 'paused')
         pts, m = info.get(name, (None, None))
         rows.append({'name': name, 'points': pts, 'parts': m, 'host': on[0] if on else t['host'], 'state': state, 'cpu_h': round(t['cpu_s'] / 3600, 1),
@@ -1270,7 +1294,7 @@ def main():
             notes.append('could not read its process list this cycle')
         if trees and not hunts:
             n_run = lv['trees'] if lv else None
-            job = {'label': 'parked cube trees', 'claimed': len(trees),
+            job = {'label': 'smaller families' if all(k.startswith('t-') for k in trees) else 'parked cube trees', 'claimed': len(trees),
                    'detail': (f'{n_run} solving, {len(trees) - n_run} waiting' if n_run is not None and n_run < len(trees)
                               else f'{len(trees)} solving' if n_run is not None else None)}
         elif hunts:
@@ -1575,13 +1599,18 @@ def main():
     # ---------------------------------------------------------------- hosts' jobs
     grade = {f['name']: {'closed': 'full', 'solved': 'sample'}.get(f['status']) if f['via'] == 'restriction' else None for f in out_fams}
     orbit = read_orbit(cache, running, checking, m1_trees_data(m1, os.path.join(os.path.dirname(M1_TREES), 'orbit') if M1_TREES else '', 'm1-orbit.json',
-                                                     M1_CACHE + '-orbit') if os.path.isdir(ORBIT) else None, grade.get)
+                                                     M1_CACHE + '-orbit') if os.path.isdir(ORBIT) else None, grade.get, gq.get('boxes'))
     for d, by_host in (orbit['days'] if orbit else {}).items():
         for h, c in by_host.items():
             day_cpu[d][h] += c
             day_cpu_kind[d]['orbit'] += c
     for t in orbit['active'] if orbit else []:
-        (m4 if t['host'] == 'm4' else m1)['jobs'].append({
+        box = next((v for v in vast_hosts if v['id'] == t['host']), None)
+        if t['host'].startswith('gb10') and box is None:
+            continue
+        if box:
+            box['jobs'] = [j for j in box['jobs'] if j['label'] != 'smaller families']      # its trees one by one instead
+        (box or (m4 if t['host'] == 'm4' else m1))['jobs'].append({
             'label': f"Smaller family {t['name']}, {t['points']} points", 'done': t['cases_done'], 'total': t['cases'],
             'detail': 'cases settled; the total grows when a case is split'})
     below = read_below(below_runs)

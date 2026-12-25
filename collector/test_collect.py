@@ -723,6 +723,35 @@ class OrbitSnapshot(unittest.TestCase):
         self.assertEqual([(t['name'], t['state']) for t in o['summary']['trees'][:2]], [('y22_22_a3', 'running'), ('y20_20_a3', 'checking')])
         self.assertEqual([t['name'] for t in o['active']], ['y22_22_a3'])
 
+    def test_time_on_a_rented_box_is_the_boxes(self):
+        """a tree begun on the M4, taken on by a box, finished and checked here; and one still running on a box"""
+        import collect
+        sf, stage = make_sf(), tempfile.mkdtemp()
+        O, T = os.path.join(sf, 'results', 'orbit-restriction-20261223'), os.path.join(sf, 'results', 'orbit-restriction-20261223', 'trees')
+        node = lambda i, st, cpu: {'id': i, 'state': st, 'cpu': cpu, 'assign': [[k, 1] for k in range(14)]}
+        line = lambda t, i, cpu: f'{t} cube {i} d14 closed complete cpu {cpu} clauses 1\n'
+        here, box, back = line('2026-12-25T01:00:00Z', 0, 5.0), line('2026-12-25T02:00:00Z', 1, 70.0), line('2026-12-25T03:00:00Z', 2, 9.0)
+        write(os.path.join(O, 'trees.tsv'), 'y18_18_a5\tnone\t0.01\t1 cases\ny20_20_a3\tnone\t0.02\t3 cases, on a GB10\n')
+        write(os.path.join(T, 't-y20_20_a3', 'nodes.json'), json.dumps({'nodes': [node(0, 'closed', 5.0), node(1, 'closed', 70.0), node(2, 'closed', 9.0)]}))
+        write(os.path.join(T, 't-y20_20_a3', 'run.log'), here + back)
+        write(os.path.join(T, 'y20_20_a3.log'), here + '2026-12-25T02:30:00Z --- resumed on a GB10 (x); its log follows ---\n' + box + '--- end of the GB10 log ---\n' + back)
+        # running on a box: the state there holds the 5 s spent here before, its days only the box's own 30 s
+        write(os.path.join(T, 't-y22_22_a3', 'nodes.json'), json.dumps({'nodes': [node(0, 'closed', 5.0), node(1, 'pending', None)]}))
+        write(os.path.join(T, 'y22_22_a3.log'), here)
+        write(os.path.join(stage, 'orbit-live.json'), json.dumps({'t': 'x', 'boxes': {'77': {'y22_22_a3': {'cases': 3, 'done': 2, 'cpu_s': 35.0, 'day': {'2026-12-25': 30.0}, 'last': None},
+                                                                                             'y26_26_a5': {'cases': 3, 'done': 3, 'cpu_s': 1.0, 'day': {'2026-12-25': 1.0}, 'last': None}}}}))     # the second came home since
+        old, collect.ORBIT, collect.LG, collect.GQ = (collect.ORBIT, collect.LG, collect.GQ), O, os.path.join(sf, 'results', 'ledger'), stage
+        try:
+            o = collect.read_orbit(collect.Cache(tempfile.mkdtemp()), {'y22_22_a3': ['gb10-77']}, set(), None, lambda f: None,
+                                   {'77': {'trees': {'t-y22_22_a3': {}, 't-y24_24_a5': {}, 'ytree10xb-y30_30_a7': {}}}})
+        finally:
+            collect.ORBIT, collect.LG, collect.GQ = old
+        self.assertEqual({h: c for h, c in o['days']['2026-12-25'].items()}, {'m4': 19.0, 'gb10': 100.0})
+        R = {t['name']: t for t in o['summary']['trees']}
+        self.assertEqual((R['y20_20_a3']['host'], R['y20_20_a3']['state']), ('gb10', 'pending'))
+        self.assertEqual([(t['name'], t['host'], t['cases_done'], t['cases']) for t in o['active']], [('y22_22_a3', 'gb10-77', 2, 3)])
+        self.assertEqual(set(R), {'y20_20_a3', 'y22_22_a3'})           # one waiting on a box has nothing to show yet
+
     def test_no_new_family_rows_and_nothing_private(self):
         names = {f['name'] for f in self.snaps[0]['families']} - {f['name'] for f in self.base['families']}
         self.assertEqual(names, {'y40_20-10_a3', 'y42_20-20_a3', 'y44_20-14_a3'})
